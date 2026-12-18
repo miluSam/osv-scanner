@@ -47,12 +47,16 @@ func Test_parseExcludeArg(t *testing.T) {
 func Test_parseExcludePatterns(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name          string
-		patterns      []string
-		wantErr       bool
-		dirsCount     int
-		globTestPath  string
-		regexTestPath string
+		name             string
+		patterns         []string
+		wantErr          bool
+		dirsCount        int
+		globTestPath     string
+		globMatchPaths   []string
+		globRejectPaths  []string
+		regexTestPath    string
+		regexMatchPaths  []string
+		regexRejectPaths []string
 	}{
 		{
 			name:      "single_exact_directory",
@@ -87,9 +91,55 @@ func Test_parseExcludePatterns(t *testing.T) {
 			globTestPath: "foo/docs/readme",
 		},
 		{
+			name:            "multiple_glob_patterns_with_literal_comma",
+			patterns:        []string{"g:**/a,b/**", "g:**/vendor/**"},
+			globMatchPaths:  []string{"proj/a,b/pkg", "proj/vendor/pkg"},
+			globRejectPaths: []string{"proj/a", "b/pkg"},
+		},
+		{
+			name:            "multiple_glob_patterns_with_literal_closing_brace",
+			patterns:        []string{"g:**/a}b/**", "g:**/vendor/**"},
+			globMatchPaths:  []string{"proj/a}b/pkg", "proj/vendor/pkg"},
+			globRejectPaths: []string{"proj/a"},
+		},
+		{
+			name:            "multiple_glob_patterns_with_nested_braces_and_char_class",
+			patterns:        []string{"g:**/{test,spec}/**", "g:**/dir[a,}]/**", "g:**/vendor/**"},
+			globMatchPaths:  []string{"p/test/x", "p/spec/x", "p/dir,/x", "p/dir}/x", "p/vendor/x"},
+			globRejectPaths: []string{"p/src/x"},
+		},
+		{
+			name:            "multiple_glob_patterns_with_char_range_ending_in_bracket",
+			patterns:        []string{"g:**/[A-]]/x,y/**", "g:**/vendor/**"},
+			globMatchPaths:  []string{"p/]/x,y/z"},
+			globRejectPaths: []string{"p/]/x"},
+		},
+		{
+			name:            "multiple_glob_patterns_with_escaped_backslash_before_comma",
+			patterns:        []string{`g:**/a\\,b/**`, "g:**/vendor/**"},
+			globMatchPaths:  []string{`p/a\,b/z`},
+			globRejectPaths: []string{`p/a\`},
+		},
+		{
+			name:     "multiple_glob_patterns_reject_individually_invalid_glob",
+			patterns: []string{"g:a}", "g:{b"},
+			wantErr:  true,
+		},
+		{
 			name:          "multiple_regex_patterns",
 			patterns:      []string{"r:\\.git", "r:\\.cache"},
 			regexTestPath: ".cache",
+		},
+		{
+			name:             "multiple_regex_patterns_do_not_leak_inline_flags",
+			patterns:         []string{"r:(?i)vendor", "r:SecretDir"},
+			regexMatchPaths:  []string{"VENDOR", "SecretDir"},
+			regexRejectPaths: []string{"secretdir"},
+		},
+		{
+			name:     "multiple_regex_patterns_reject_individually_invalid_regexes",
+			patterns: []string{"r:foo)", "r:(bar"},
+			wantErr:  true,
 		},
 		{
 			name:     "empty_patterns",
@@ -137,24 +187,44 @@ func Test_parseExcludePatterns(t *testing.T) {
 			}
 
 			// Check glob pattern presence and matching
-			wantGlob := tt.globTestPath != ""
+			wantGlob := tt.globTestPath != "" || len(tt.globMatchPaths) > 0
 			if (result.globPattern != nil) != wantGlob {
 				t.Errorf("parseExcludePatterns() globPattern present = %v, want %v", result.globPattern != nil, wantGlob)
 			}
 			if wantGlob && result.globPattern != nil {
-				if !result.globPattern.Match(tt.globTestPath) {
+				if tt.globTestPath != "" && !result.globPattern.Match(tt.globTestPath) {
 					t.Errorf("globPattern.Match(%q) = false, want true", tt.globTestPath)
+				}
+				for _, p := range tt.globMatchPaths {
+					if !result.globPattern.Match(p) {
+						t.Errorf("globPattern.Match(%q) = false, want true", p)
+					}
+				}
+				for _, p := range tt.globRejectPaths {
+					if result.globPattern.Match(p) {
+						t.Errorf("globPattern.Match(%q) = true, want false", p)
+					}
 				}
 			}
 
 			// Check regex pattern presence and matching
-			wantRegex := tt.regexTestPath != ""
+			wantRegex := tt.regexTestPath != "" || len(tt.regexMatchPaths) > 0
 			if (result.regexPattern != nil) != wantRegex {
 				t.Errorf("parseExcludePatterns() regexPattern present = %v, want %v", result.regexPattern != nil, wantRegex)
 			}
 			if wantRegex && result.regexPattern != nil {
-				if !result.regexPattern.MatchString(tt.regexTestPath) {
+				if tt.regexTestPath != "" && !result.regexPattern.MatchString(tt.regexTestPath) {
 					t.Errorf("regexPattern.MatchString(%q) = false, want true", tt.regexTestPath)
+				}
+				for _, p := range tt.regexMatchPaths {
+					if !result.regexPattern.MatchString(p) {
+						t.Errorf("regexPattern.MatchString(%q) = false, want true", p)
+					}
+				}
+				for _, p := range tt.regexRejectPaths {
+					if result.regexPattern.MatchString(p) {
+						t.Errorf("regexPattern.MatchString(%q) = true, want false", p)
+					}
 				}
 			}
 		})
