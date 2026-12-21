@@ -65,6 +65,24 @@ func TestBuild(t *testing.T) {
 			},
 		},
 		{
+			name: "one_vulnerability_with_valid_and_malformed_severities",
+			pkg: models.PackageVulns{
+				Package: models.PackageInfo{Name: "mine1", Version: "1.2.3", Ecosystem: "npm"},
+				Vulnerabilities: []*osvschema.Vulnerability{
+					{
+						Id: "OSV-1",
+						Severity: []*osvschema.Severity{
+							{Type: osvschema.Severity_CVSS_V3, Score: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"},
+							{Type: osvschema.Severity_CVSS_V4, Score: "CVSS:4.0/INVALID"},
+						},
+					},
+				},
+			},
+			want: []models.GroupInfo{
+				{IDs: []string{"OSV-1"}, Aliases: []string{"OSV-1"}, MaxSeverity: "9.8"},
+			},
+		},
+		{
 			name: "one_vulnerability_without_a_usable_severity",
 			pkg: models.PackageVulns{
 				Package: models.PackageInfo{Name: "mine1", Version: "1.2.3", Ecosystem: "npm"},

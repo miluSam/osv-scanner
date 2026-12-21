@@ -8,6 +8,99 @@ import (
 	"github.com/ossf/osv-schema/bindings/go/osvschema"
 )
 
+func TestSeverity_CalculateOverallScore(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		severities []*osvschema.Severity
+		wantScore  float64
+		wantRating string
+		wantErr    bool
+	}{
+		{
+			name:       "empty_severities",
+			severities: nil,
+			wantScore:  -1.0,
+			wantRating: "UNKNOWN",
+		},
+		{
+			name: "multiple_valid_severities_picks_highest",
+			severities: []*osvschema.Severity{
+				{Type: osvschema.Severity_CVSS_V3, Score: "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:N/A:N"},
+				{Type: osvschema.Severity_CVSS_V3, Score: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"},
+			},
+			wantScore:  9.8,
+			wantRating: "CRITICAL",
+		},
+		{
+			name: "valid_severity_before_malformed_entry",
+			severities: []*osvschema.Severity{
+				{Type: osvschema.Severity_CVSS_V3, Score: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"},
+				{Type: osvschema.Severity_CVSS_V4, Score: "CVSS:4.0/INVALID"},
+			},
+			wantScore:  9.8,
+			wantRating: "CRITICAL",
+			wantErr:    true,
+		},
+		{
+			name: "malformed_entry_before_valid_severity",
+			severities: []*osvschema.Severity{
+				{Type: osvschema.Severity_CVSS_V2, Score: "INVALID"},
+				{Type: osvschema.Severity_CVSS_V3, Score: "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H"},
+			},
+			wantScore:  8.8,
+			wantRating: "HIGH",
+			wantErr:    true,
+		},
+		{
+			name: "zero_score_valid_severity_with_malformed_entry",
+			severities: []*osvschema.Severity{
+				{
+					Type:  osvschema.Severity_CVSS_V4,
+					Score: "CVSS:4.0/AV:P/AC:H/AT:P/PR:H/UI:A/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N/E:U/CR:L/IR:L/AR:L/MAV:P/MAC:H/MAT:P/MPR:H/MUI:A/MVC:N/MVI:N/MVA:N/MSC:N/MSI:N/MSA:N/S:N/AU:N/R:A/V:D/RE:L/U:Clear",
+				},
+				{Type: osvschema.Severity_CVSS_V2, Score: "INVALID"},
+			},
+			wantScore:  0.0,
+			wantRating: "NONE",
+			wantErr:    true,
+		},
+		{
+			name: "ubuntu_only_severity",
+			severities: []*osvschema.Severity{
+				{Type: osvschema.Severity_Ubuntu, Score: "high"},
+			},
+			wantScore:  -1.0,
+			wantRating: "UNKNOWN",
+		},
+		{
+			name: "all_malformed_severities",
+			severities: []*osvschema.Severity{
+				{Type: osvschema.Severity_CVSS_V2, Score: "INVALID"},
+				{Type: osvschema.Severity_CVSS_V4, Score: "CVSS:4.0/INVALID"},
+			},
+			wantScore:  -1.0,
+			wantRating: "UNKNOWN",
+			wantErr:    true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			gotScore, gotRating, err := severity.CalculateOverallScore(tt.severities)
+			if (err != nil) != tt.wantErr {
+				t.Errorf("CalculateOverallScore() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if math.Round(10*gotScore) != math.Round(10*tt.wantScore) || gotRating != tt.wantRating {
+				t.Errorf("CalculateOverallScore() = (%.1f, %s), want (%.1f, %s)", gotScore, gotRating, tt.wantScore, tt.wantRating)
+			}
+		})
+	}
+}
+
 func TestSeverity_CalculateScore(t *testing.T) {
 	t.Parallel()
 

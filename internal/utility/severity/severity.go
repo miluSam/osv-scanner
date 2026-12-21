@@ -2,6 +2,7 @@
 package severity
 
 import (
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -70,14 +71,19 @@ func CalculateScore(severity *osvschema.Severity) (float64, string, error) {
 	return score, rating, err
 }
 
+// CalculateOverallScore returns the highest CVSS score and rating among valid
+// entries in severities, along with any parse errors from malformed entries.
 func CalculateOverallScore(severities []*osvschema.Severity) (float64, string, error) {
 	maxScore := -1.0
 	maxRating := string(UnknownRating)
+	var errs []error
 
 	for _, severity := range severities {
 		score, rating, err := CalculateScore(severity)
 		if err != nil {
-			return -1, string(UnknownRating), err
+			errs = append(errs, err)
+
+			continue
 		}
 		if score > maxScore {
 			maxScore = score
@@ -85,7 +91,7 @@ func CalculateOverallScore(severities []*osvschema.Severity) (float64, string, e
 		}
 	}
 
-	return maxScore, maxRating, nil
+	return maxScore, maxRating, errors.Join(errs...)
 }
 
 func CalculateRating(score string) (Rating, error) {
