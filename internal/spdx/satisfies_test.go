@@ -120,6 +120,39 @@ func TestSatisfies(t *testing.T) {
 				{},
 			},
 		},
+		{
+			license: " \t\r\n",
+			fail: [][]string{
+				{"MIT"},
+				{},
+			},
+		},
+		// non-space whitespace (tabs, newlines, CRLF)
+		{
+			license: "MIT\n",
+			pass:    [][]string{{"MIT"}},
+			fail:    [][]string{{"Apache-2.0"}},
+		},
+		{
+			license: "\tMIT\r\n",
+			pass:    [][]string{{"MIT"}},
+			fail:    [][]string{{"Apache-2.0"}},
+		},
+		{
+			license: "MIT\tOR\tApache-2.0",
+			pass:    [][]string{{"MIT"}, {"Apache-2.0"}},
+			fail:    [][]string{{"BSD-3-Clause"}},
+		},
+		{
+			license: "(MIT OR\nApache-2.0)\n",
+			pass:    [][]string{{"MIT"}, {"Apache-2.0"}},
+			fail:    [][]string{{"BSD-3-Clause"}},
+		},
+		{
+			license: "GPL-2.0-or-later\nWITH\tBison-exception-2.2",
+			pass:    [][]string{{"GPL-2.0-or-later WITH Bison-exception-2.2"}},
+			fail:    [][]string{{"GPL-2.0-or-later"}, {"Bison-exception-2.2"}},
+		},
 		// AND expressions
 		{
 			license: "MIT AND Apache-2.0",
@@ -401,6 +434,7 @@ func TestSatisfies_Invalid(t *testing.T) {
 		{"A WITH )", "unexpected ) after WITH"},
 		{"A WITH", "unexpected END after WITH"},
 		{"A WITH ", "unexpected END after WITH"},
+		{"A WITH\r\n", "unexpected END after WITH"},
 		// "AND" must only be followed by a license expression or "("
 		{"A AND WITH", "unexpected WITH after AND"},
 		{"A AND AND", "unexpected AND after AND"}, //nolint:dupword
@@ -409,6 +443,7 @@ func TestSatisfies_Invalid(t *testing.T) {
 		{"A AND)", "unexpected ) after AND"},
 		{"A AND", "unexpected END after AND"},
 		{"A AND ", "unexpected END after AND"},
+		{"A AND\t\t", "unexpected END after AND"},
 		// "OR" must only be followed by a license expression or "("
 		{"A OR WITH", "unexpected WITH after OR"},
 		{"A OR AND", "unexpected AND after OR"},
